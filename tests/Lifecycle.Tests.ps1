@@ -24,6 +24,97 @@ Describe 'Bounded mandatory waits' {
     }
 }
 
+Describe 'Brief network loss' {
+    InModuleScope Common {
+        It 'recognises a failed connection but not a denial' {
+            Test-DemoNetworkUnreachable 'ERROR: The server or proxy was not found.. Status: Response_Status.Status_NoNetwork' | Should -BeTrue
+            Test-DemoNetworkUnreachable "ConnectTimeoutError(<HTTPSConnection(host='graph.microsoft.com'), 'Connection to graph.microsoft.com timed out.')" | Should -BeTrue
+            Test-DemoNetworkUnreachable 'An error occurred while sending the request.' | Should -BeFalse
+            Test-DemoNetworkUnreachable 'An error occurred while sending the request.' -IncludeSendFailure | Should -BeTrue
+            Test-DemoNetworkUnreachable 'ERROR: (Forbidden) Caller is not authorized' | Should -BeFalse
+        }
+        It 'keeps polling through a few dropped connections, then stops after five' {
+            Mock Write-Warn {}
+            Mock Write-Step {}
+            Mock Start-Sleep {}
+            $script:polls = 0
+            Wait-Until -Condition { if (++$script:polls -le 2) { throw 'An error occurred while sending the request.' }; $true } -TimeoutSeconds 600 | Should -BeTrue
+            $script:polls | Should -Be 3
+            $script:polls = 0
+            { Wait-Until -Condition { $script:polls++; throw 'Status_NoNetwork' } -TimeoutSeconds 600 -Message 'tables' } | Should -Throw '*Inspection failed while waiting for tables*'
+            $script:polls | Should -Be 6
+        }
+        It 'does not retry a denial while polling' {
+            Mock Write-Warn {}
+            $script:polls = 0
+            { Wait-Until -Condition { $script:polls++; throw 'AuthorizationFailed' } -TimeoutSeconds 600 } | Should -Throw '*AuthorizationFailed*'
+            $script:polls | Should -Be 1
+        }
+        It 'repeats a Resource Manager GET after a dropped connection but never a write' {
+            Mock Write-Warn {}
+            Mock Start-Sleep {}
+            Mock Get-MgmtToken { 'token' }
+            $script:calls = 0
+            Mock Invoke-RestMethod { if (++$script:calls -eq 1) { throw 'An error occurred while sending the request.' }; 'ok' }
+            Invoke-AzRest -Method Get -Url 'https://management.azure.com/x' | Should -Be 'ok'
+            $script:calls | Should -Be 2
+            $script:calls = 0
+            { Invoke-AzRest -Method Put -Url 'https://management.azure.com/x' -Body @{ a = 1 } } | Should -Throw '*sending the request*'
+            $script:calls | Should -Be 1
+        }
+    }
+}
+
+Describe 'Azure CLI retry on a lost connection' {
+    BeforeAll {
+        $netBin = Join-Path $TestDrive 'net-bin'
+        $null = New-Item -ItemType Directory -Path $netBin
+        $script:netMarker = Join-Path $TestDrive 'net-failed-once.txt'
+        $marker = $script:netMarker
+        if ($IsWindows) {
+            Set-Content -Path (Join-Path $netBin 'az.cmd') -Value @(
+                '@echo off'
+                "if exist `"$marker`" goto ok"
+                "echo x>`"$marker`""
+                'echo ERROR: The server or proxy was not found.. Status: Response_Status.Status_NoNetwork 1>&2'
+                'exit /b 1'
+                ':ok'
+                'echo []'
+                'exit /b 0'
+            )
+        } else {
+            Set-Content -Path (Join-Path $netBin 'az') -Value @(
+                '#!/bin/sh'
+                "if [ -f '$marker' ]; then echo '[]'; exit 0; fi"
+                "touch '$marker'"
+                'echo "ERROR: The server or proxy was not found.. Status: Response_Status.Status_NoNetwork" >&2'
+                'exit 1'
+            )
+            chmod +x (Join-Path $netBin 'az')
+        }
+        $script:netOriginalPath = $env:PATH
+        $env:PATH = $netBin + [IO.Path]::PathSeparator + $env:PATH
+    }
+    AfterAll { $env:PATH = $script:netOriginalPath }
+    BeforeEach { Remove-Item -LiteralPath $script:netMarker -ErrorAction SilentlyContinue }
+    It 'retries once the network is back, and gives up when it stays down' {
+        InModuleScope Common -Parameters @{ Marker = $script:netMarker } {
+            Mock Write-Warn {}
+            Mock Start-Sleep {}
+            $script:DemoSubscription = $null
+            Invoke-DemoAz -Arguments @('group', 'list') | Should -Be '[]'
+            Should -Invoke Write-Warn -Times 1 -Exactly -ParameterFilter { $Message -like '*could not reach the service*' }
+            Should -Invoke Start-Sleep -Times 1 -Exactly
+            Remove-Item -LiteralPath $Marker
+            { Invoke-DemoAz -Arguments @('vm', 'run-command', 'invoke', '-n', 'x') } | Should -Throw '*Status_NoNetwork*'
+            Should -Invoke Start-Sleep -Times 1 -Exactly
+            Remove-Item -LiteralPath $Marker
+            $script:DemoNetworkRetryDelaySeconds = @()
+            try { { Invoke-DemoAz -Arguments @('group', 'list') } | Should -Throw '*Status_NoNetwork*' } finally { $script:DemoNetworkRetryDelaySeconds = $null }
+        }
+    }
+}
+
 Describe 'Skin and fleet validation' {
     It 'rejects an explicitly missing skin' {
         { Get-DemoSkin -Path 'missing.json' -RepoRoot $TestDrive } | Should -Throw '*not found*'

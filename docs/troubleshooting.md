@@ -580,6 +580,22 @@ az ad app credential delete --id <appId> --key-id <keyId>
 The next Deploy and nested build mint and remove their own one-day credentials as before. Until you decide, treat the
 failed row as known rather than clearing it another way.
 
+## A step fails because the network dropped
+
+**Symptom** — a step stops with `Status_NoNetwork`, `The server or proxy was not found`, `ConnectTimeoutError`,
+`Connection to graph.microsoft.com timed out` or `An error occurred while sending the request`, often after the PC slept or
+the Wi-Fi or VPN dropped. A long P2 can end this way even after the Bicep deployment succeeded.
+
+**Cause** — the scripts retry a brief loss of network themselves: read-only Azure CLI calls that never reached the service
+(four tries, 15 to 120 seconds apart), Resource Manager GET reads, and the polling loops (up to five failed polls in a
+row). Writes are never repeated automatically, because one may already have been accepted. An outage longer than that,
+or a dropped write, still stops the step.
+
+**What to do** — check `Test-NetConnection management.azure.com -Port 443` and `az account show`, then run the same
+command again; it resumes at the first step not recorded as done. If only P2's closing readiness read failed, run
+`Test-ArcDemoReadiness.ps1 -DesiredState Active` first (read-only); when it passes, the rerun records P2 as done. Keep
+the PC awake and online for the run.
+
 ## Activate rejects an unused alternative parent as outside the manifest
 
 If a parked alternative SQL parent remains alongside the selected scratch parent,

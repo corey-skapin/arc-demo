@@ -56,6 +56,8 @@ param(
     [switch]$PassThru
 )
 $ErrorActionPreference = 'Stop'
+# A redirected log (Start-Process -RedirectStandardOutput) would otherwise turn the status symbols into '?'.
+if ([Console]::IsOutputRedirected) { try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { Write-Verbose 'Could not set UTF-8 console output.' } }
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'lib/Common.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'lib/BuildPlan.psm1') -Force

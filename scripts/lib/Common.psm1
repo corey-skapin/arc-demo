@@ -329,13 +329,24 @@ function Invoke-AzRest {
         [Parameter()][object]$Body,
         [ValidateRange(1, 1800)][int]$TimeoutSeconds = 60
     )
-    $token = Get-MgmtToken
-    $hdr = @{ Authorization = "Bearer $token"; 'Content-Type' = 'application/json' }
-    $params = @{ Method = $Method; Uri = $Url; Headers = $hdr; TimeoutSec = $TimeoutSeconds }
+    $params = @{ Method = $Method; Uri = $Url; TimeoutSec = $TimeoutSeconds }
     if ($PSBoundParameters.ContainsKey('Body')) {
         $params['Body'] = if ($Body -is [string]) { $Body } else { $Body | ConvertTo-Json -Depth 25 }
     }
-    Invoke-RestMethod @params
+    # Only reads are repeated after a dropped connection: a write may already have been applied.
+    $delays = if ($Method -ieq 'Get') { if ($null -ne $script:DemoNetworkRetryDelaySeconds) { @($script:DemoNetworkRetryDelaySeconds) } else { @(15, 30, 60, 120) } } else { @() }
+    $attempt = 0
+    while ($true) {
+        $params['Headers'] = @{ Authorization = "Bearer $(Get-MgmtToken)"; 'Content-Type' = 'application/json' }
+        try {
+            return (Invoke-RestMethod @params)
+        } catch {
+            if ($attempt -ge $delays.Count -or -not (Test-DemoNetworkUnreachable $_.Exception.Message -IncludeSendFailure)) { throw }
+            Write-Warn "Azure Resource Manager GET could not be sent (network unavailable); retrying in $($delays[$attempt]) seconds (attempt $($attempt + 1) of $($delays.Count))."
+            Start-Sleep -Seconds $delays[$attempt]
+            $attempt++
+        }
+    }
 }
 
 function Test-DemoTransientRestError {
@@ -471,11 +482,18 @@ function Wait-Until {
         [switch]$AllowTimeout
     )
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $networkFailures = 0
     do {
         try {
             if (& $Condition) { return $true }
+            $networkFailures = 0
         } catch {
-            throw "Inspection failed while waiting for $Message`: $($_.Exception.Message)"
+            # A dropped connection is retried a few times; any other error (denial, bad input) still stops at once.
+            if ((Test-DemoNetworkUnreachable $_.Exception.Message -IncludeSendFailure) -and ++$networkFailures -le 5 -and (Get-Date) -lt $deadline) {
+                Write-Warn "Network unavailable while waiting for $Message ($networkFailures of 5); retrying."
+            } else {
+                throw "Inspection failed while waiting for $Message`: $($_.Exception.Message)"
+            }
         }
         $remaining = [Math]::Max(0, [int]($deadline - (Get-Date)).TotalSeconds)
         if ($remaining -eq 0) { break }
@@ -612,6 +630,21 @@ function Test-DemoNotFoundText {
     [bool]($Text -match '\(\w*NotFound\)|\(404\) No budget found matching budgetName')
 }
 
+function Test-DemoNetworkUnreachable {
+    <#
+    .SYNOPSIS
+        $true when error text says the connection could not even be established.
+    .DESCRIPTION
+        -IncludeSendFailure also matches .NET's generic "An error occurred while sending the request", which can follow a
+        request that did reach the server, so use it only for reads.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$Text, [switch]$IncludeSendFailure)
+    $pattern = 'Status_NoNetwork|server or proxy was not found|ConnectTimeoutError|NewConnectionError|NameResolutionError|getaddrinfo failed|Name or service not known|No such host is known|WinError 10060|WinError 10051|WinError 10065'
+    if ($IncludeSendFailure) { $pattern += '|error occurred while sending the request' }
+    [bool]($Text -match $pattern)
+}
+
 function Invoke-DemoAz {
     <#
     .SYNOPSIS
@@ -657,6 +690,22 @@ function Invoke-DemoAz {
         $output = & $az @Arguments 2> $stderr
         $exitCode = $LASTEXITCODE
         $detail = [System.IO.File]::ReadAllText($stderr).Trim()
+        # The CLI failed to reach the service at all (PC asleep, VPN or Wi-Fi drop). Only read-only commands are repeated:
+        # a write such as run-command or a deployment can drop while polling after Azure accepted it, and repeating it
+        # would run it twice. A long build otherwise dies on a momentary loss of network.
+        $readVerbs = @('list', 'show', 'exists', 'get-access-token', 'query')
+        $isRead = (@($Arguments | Where-Object { $_ -in $readVerbs }).Count -gt 0) -or
+            ($Arguments[0] -eq 'rest' -and ($Arguments -notcontains '--method' -or $Arguments[([array]::IndexOf($Arguments, '--method') + 1)] -ieq 'get'))
+        $delays = if (-not $isRead) { @() } elseif ($null -ne $script:DemoNetworkRetryDelaySeconds) { @($script:DemoNetworkRetryDelaySeconds) } else { @(15, 30, 60, 120) }
+        $retry = 0
+        while ($exitCode -ne 0 -and $retry -lt $delays.Count -and (Test-DemoNetworkUnreachable $detail)) {
+            Write-Warn "Azure CLI $($Arguments[0]) could not reach the service (network unavailable); retrying in $($delays[$retry]) seconds (attempt $($retry + 1) of $($delays.Count))."
+            Start-Sleep -Seconds $delays[$retry]
+            $retry++
+            $output = & $az @Arguments 2> $stderr
+            $exitCode = $LASTEXITCODE
+            $detail = [System.IO.File]::ReadAllText($stderr).Trim()
+        }
         if ($exitCode -ne 0 -and $isGraphCall -and -not $env:AZURE_IDENTITY_DISABLE_CP1 -and $detail -match $caePattern) {
             Write-Warn 'Microsoft Graph refused the cached token with a continuous access evaluation (CAE) challenge. Retrying this call once with AZURE_IDENTITY_DISABLE_CP1=1, for this call only (docs/troubleshooting.md).'
             $env:AZURE_IDENTITY_DISABLE_CP1 = '1'

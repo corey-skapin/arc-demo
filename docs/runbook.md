@@ -266,7 +266,7 @@ command to remind you, so add the switch yourself.
   pass `-Confirm:$false` for unattended runs. The plan's minutes are typical
   timings, not a promise: the whole demo (real SQL, the LOB app and the SRE half, without the
   nested guest) is about 146 minutes plus the 17-23 the Container Apps environment adds, so
-  allow about 2 hours 45 minutes; an Arc-only build is about 90 minutes; the nested guest
+  allow about 2 hours 45 minutes; an Arc-only build (real SQL, no SRE half) is about 2 hours, and one with no SQL either about 90 minutes; the nested guest
   (P3 and P4) adds about 65. Billable resources start
   at P2; reprice with [cost.md](cost.md).
 - The wrapper only builds. Teardown stays with `Hibernate-ArcDemo.ps1` and
@@ -332,7 +332,7 @@ prints, which is why they say "probably" and "appears".
   If the 19:00 shutdown has stopped the VMs by then, run `Activate-ArcDemo.ps1` first: P8 runs
   on a host and P9 readiness needs the lab Active. In a shell that can't answer the confirmation
   prompt, add `-Confirm:$false` to every `-Execute` in this section. An Arc-only build (no `sre`
-  section, about 90 minutes, one switch) is the separate variant.
+    section, real SQL kept, about 2 hours, two switches) is the separate variant.
 - **P9 fails later because the subscription isn't registered:** get it registered, and check that
   `rg-<prefix>-sre` holds no agent: `az resource list -g rg-<prefix>-sre --subscription <SUB> --query "[?type=='Microsoft.App/agents'].name" -o tsv`
   prints nothing (or the group does not exist). Then run `-Execute -From P9 -Force` with the SRE
