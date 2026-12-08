@@ -92,11 +92,14 @@ Nothing should be blocked. What the block decides, and what it leaves alone:
   also needs `-ApproveSubscriptionGrant`, which the plan reminds you of under the command
   instead of listing. The placeholder `sre.repoPath` would block P8 and P9 and stop `-Execute`
   from starting, which is why the block replaces it.
-- **Arc only.** Skip the clone, the SRE skin and the last line, leave `deployContainerApps` at
-  its shipped `false`, and in `build.json` delete the `realSql` and `sre` sections and clear
-  `presenter.lobMachineName`: replace the `$build.sre.repoPath` line with
-  `$build.PSObject.Properties.Remove('realSql'); $build.PSObject.Properties.Remove('sre'); $build.presenter.lobMachineName = ''`.
-  Nothing is blocked, the plan is about 90 minutes and needs only `-ApproveCostStart`.
+- **Arc only.** The Arc estate plus real SQL, without the SRE half, the LOB app or the Container
+  App. Skip the clone, the SRE skin and the last line, leave `deployContainerApps` at its shipped
+  `false`, and in `build.json` delete the `sre` section and clear `presenter.lobMachineName`
+  (keep `realSql`, which is what builds SQL): replace the `$build.sre.repoPath` line with
+  `$build.PSObject.Properties.Remove('sre'); $build.presenter.lobMachineName = ''`.
+  Nothing is blocked, the plan is about 2 hours and needs `-ApproveCostStart` and
+  `-AcceptSqlDeveloperTerms`. To build no SQL at all (about 90 minutes, only `-ApproveCostStart`),
+  also remove `realSql` with `$build.PSObject.Properties.Remove('realSql')`.
 - **Nested guest.** Off. To build it, set the skin's `nestedSqlGuest` block as
   [nested-sql-demo.md](nested-sql-demo.md) shows and [save its credential](#saving-the-nested-guest-credential);
   the recipe generates the password, so nobody types one.
@@ -128,7 +131,7 @@ prefix.
 | `autoShutdownTime` | Optional `HHmm` override of the VM auto-shutdown time. Deploy owns this schedule and sets it again on every run, so a time changed by hand is reverted (per VM, as each VM module finishes). To keep a later shutdown, set it here or as `operations.autoShutdownTime` in the skin **before** the Deploy. Leave it empty unless the build would cross the default 19:00: the plan warns when the typical minutes plus a 50% allowance would |
 | `nestedSqlBuildInputPath` | The nested guest's build inputs file listed above |
 | `mediaManifestPath` | Optional override of the tracked `config/demo-media.json` (installer URLs, sizes and SHA-256 pins; nothing in it is secret). Leave it out to use the tracked manifest |
-| `realSql` | Optional, and in the example: delete it for an Arc-only build, because it adds the SQL steps and needs `-AcceptSqlDeveloperTerms`. SQL host `machineName`, the full guest-local `isoPath` in a folder (for example `C:\DemoMedia\SQLServer2022-x64-ENU-Dev.iso`) and `stageMedia` (`false` when the ISO is already on the guest). When the wrapper stages the ISO the file name must match the manifest's `fileName` for `sql-server-2022-developer`, and the install is pinned to its `sha256` |
+| `realSql` | Optional, and in the example: keep it for an Arc-only build (it is what installs SQL, adds the SQL steps and needs `-AcceptSqlDeveloperTerms`) and delete it only for a build with no SQL. SQL host `machineName`, the full guest-local `isoPath` in a folder (for example `C:\DemoMedia\SQLServer2022-x64-ENU-Dev.iso`) and `stageMedia` (`false` when the ISO is already on the guest). When the wrapper stages the ISO the file name must match the manifest's `fileName` for `sql-server-2022-developer`, and the install is pinned to its `sha256` |
 | `operationalWorkbooks` | Publish the capacity and optimisation workbooks (default `true`) |
 | `sre` | Optional, and in the example: delete it for an Arc-only build. `repoPath` is your local clone of the companion repo [sre-agent-demo](https://github.com/corey-skapin/sre-agent-demo) (clone it anywhere; the example's placeholder is not a folder, so P8 and P9 stay blocked until you set it). `skinPath` is your private SRE skin, `sre-skin.json` in this folder (see the [setup block](#set-up-the-whole-demo)). `grantSwitch` is the parameter of the SRE deploy script that performs the alert-access grant (the wrapper passes it only when you pass `-ApproveSubscriptionGrant`, which a first SRE build needs). The SRE half also needs `workloads.deployContainerApps` set to `true` in the Arc skin before P2, and a subscription registered for Azure SRE Agent that offers the skin's region ([check it](runbook.md#sre-agent-registration)) |
 | `presenter` | Optional: the Windows and Linux Arc machines for the tour, and the LOB host (`lobMachineName`; clear it when you build no LOB app, or the runsheet says a LOB host was prepared) |

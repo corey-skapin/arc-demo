@@ -62,7 +62,7 @@ notification e-mail is your signed-in account's address (the tool asks only if t
 an address), the region is `australiaeast`, the VMs shut down at 19:00 in your PC's time
 zone, and "the demo" means all of it: Arc, real SQL, the LOB app, a Container App and the
 SRE half, about 2 hours 45 minutes. Say so if you want something else, such as another
-region, another shutdown time or an Arc-only build; your own choices win over the
+region, another shutdown time or an Arc-only build (Arc and real SQL, without the SRE half, the LOB app and the Container App, about 2 hours); your own choices win over the
 defaults.
 
 The SRE half lives in a second, public repo,
@@ -76,7 +76,7 @@ as the Arc skin. The
 You need PowerShell 7.4+ (run the scripts with `pwsh`, not Windows PowerShell 5.1), Azure
 CLI 2.60+ with Bicep, Git, Owner (or Contributor plus User Access Administrator) on the
 subscription, and the right to create an Entra app registration and secret for the Arc
-onboarding identity. The whole demo takes about 2 hours 45 minutes (about 90 minutes Arc only)
+onboarding identity. The whole demo takes about 2 hours 45 minutes (about 2 hours Arc only, which still builds real SQL)
 and the PC must stay on, awake and online for it: set Sleep to Never while plugged in for the
 run (the tool never changes power settings itself). If it sleeps anyway, the run is suspended,
 the step in progress may fail on the dropped connection, and the same command resumes at the
