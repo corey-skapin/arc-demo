@@ -319,20 +319,95 @@ function Invoke-AzRest {
     .SYNOPSIS
         Wrapper for Azure Resource Manager REST calls. Use this instead of `az rest`
         for URLs containing `?` or `()` — see "Preserve platform workarounds" in AGENTS.md.
+    .DESCRIPTION
+        One HTTP call with a 60 second timeout unless -TimeoutSeconds says otherwise (a large workbook PUT can take longer).
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Method,
         [Parameter(Mandatory)][string]$Url,
-        [Parameter()][object]$Body
+        [Parameter()][object]$Body,
+        [ValidateRange(1, 1800)][int]$TimeoutSeconds = 60
     )
     $token = Get-MgmtToken
     $hdr = @{ Authorization = "Bearer $token"; 'Content-Type' = 'application/json' }
-    $params = @{ Method = $Method; Uri = $Url; Headers = $hdr; TimeoutSec = 60 }
+    $params = @{ Method = $Method; Uri = $Url; Headers = $hdr; TimeoutSec = $TimeoutSeconds }
     if ($PSBoundParameters.ContainsKey('Body')) {
         $params['Body'] = if ($Body -is [string]) { $Body } else { $Body | ConvertTo-Json -Depth 25 }
     }
     Invoke-RestMethod @params
+}
+
+function Test-DemoTransientRestError {
+    <#
+    .SYNOPSIS
+        True when an Azure REST error message is the kind that clears by itself: throttling, 5xx, a client-side timeout, a dropped connection.
+    #>
+    [CmdletBinding()]
+    param([AllowEmptyString()][string]$Message)
+    $pattern = '\b(408|429|500|502|503|504)\b|TooManyRequests|Too Many Requests|ServiceUnavailable|timed out|timeout|request was canceled|Connection (reset|aborted)|connection was closed|error occurred while sending the request'
+    $Message -match $pattern
+}
+
+function Invoke-AzRestWithRetry {
+    <#
+    .SYNOPSIS
+        Invoke-AzRest with a longer timeout and a bounded retry (default 3 tries) on timeouts, 429 and 5xx.
+    .DESCRIPTION
+        A read is simply retried. A write is retried only when the caller supplies -ReadbackUrl and -Landed: after a
+        transient failure the resource is read back first, because a timed-out PUT can still have been applied by
+        Azure. If -Landed says the read-back already holds the intended content, that is the result and nothing is
+        written again. Otherwise the same request is replayed, which is safe only because the caller's URL names the
+        resource by id (a PUT to a fixed id is idempotent; never build a new id per attempt). Without -ReadbackUrl a
+        write gets one attempt. Errors that will not clear by themselves (400, 403, 404) are never retried.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Method,
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter()][object]$Body,
+        [ValidateRange(1, 1800)][int]$TimeoutSeconds = 300,
+        [int[]]$RetryDelaySeconds = @(15, 45),
+        [string]$ReadbackUrl = '',
+        [scriptblock]$Landed
+    )
+    $isRead = $Method -in @('Get', 'GET')
+    $canReplay = $isRead -or ($ReadbackUrl -and $Landed)
+    $maxAttempts = if ($canReplay) { $RetryDelaySeconds.Count + 1 } else { 1 }
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            $call = @{ Method = $Method; Url = $Url; TimeoutSeconds = $TimeoutSeconds }
+            if ($PSBoundParameters.ContainsKey('Body')) { $call['Body'] = $Body }
+            return (Invoke-AzRest @call)
+        } catch {
+            $problem = $_.Exception.Message
+            if (-not (Test-DemoTransientRestError $problem)) { throw }
+            if ($attempt + 1 -ge $maxAttempts) {
+                throw "$Method $Url failed after $($attempt + 1) attempt(s): $problem"
+            }
+            Write-Warn "$Method attempt $($attempt + 1) of $maxAttempts hit a transient Azure error ($problem); retrying in $($RetryDelaySeconds[$attempt]) seconds."
+            Start-Sleep -Seconds $RetryDelaySeconds[$attempt]
+            if (-not $isRead) {
+                $remote = $null
+                try { $remote = Invoke-AzRest -Method Get -Url $ReadbackUrl -TimeoutSeconds $TimeoutSeconds }
+                catch { Write-Verbose "Read-back before the retry failed: $($_.Exception.Message)" }
+                if ($remote -and (& $Landed $remote)) {
+                    Write-Warn "The timed-out $Method had already been applied (the read-back matches); not writing again."
+                    return $remote
+                }
+            }
+        }
+    }
+}
+
+function Test-DemoLeanEstate {
+    <#
+    .SYNOPSIS
+        True for the lean base: every workload toggle off, so no VM, Container App or AKS cluster is built.
+    #>
+    [CmdletBinding()]
+    param([bool]$DeployArcOnPrem, [bool]$DeployAzureVMs, [bool]$DeployContainerApps, [bool]$DeployAks)
+    -not ($DeployArcOnPrem -or $DeployAzureVMs -or $DeployContainerApps -or $DeployAks)
 }
 
 function ConvertTo-DemoTagMap {
@@ -463,7 +538,6 @@ function Set-DemoKeyVaultSecret {
     )
     if (-not $script:DemoSubscription) { throw 'Initialize the explicit demo context before writing a Key Vault secret.' }
     $url = "https://management.azure.com/subscriptions/$script:DemoSubscription/resourceGroups/$ResourceGroup/providers/Microsoft.KeyVault/vaults/$VaultName/secrets/${Name}?api-version=2024-11-01"
-    $transient = '\b(408|429|500|502|503|504)\b|TooManyRequests|Too Many Requests|ServiceUnavailable|timed out|timeout|Connection (reset|aborted)|connection was closed|error occurred while sending the request'
     for ($attempt = 0; ; $attempt++) {
         try {
             Invoke-AzRest -Method Put -Url $url -Body @{ properties = @{ value = $Value } } | Out-Null
@@ -471,7 +545,7 @@ function Set-DemoKeyVaultSecret {
         } catch {
             $problem = $_.Exception.Message
             $detail = @($_.ErrorDetails.Message, $problem) | Where-Object { $_ } | Select-Object -First 1
-            if ($problem -notmatch $transient) {
+            if (-not (Test-DemoTransientRestError $problem)) {
                 throw "Key Vault secret $Name could not be written to $VaultName through Azure Resource Manager: $detail"
             }
             if ($attempt -ge $RetryDelaySeconds.Count) {
@@ -1743,7 +1817,10 @@ function Get-DemoReadinessChecks {
         New-DemoCheck "resource/$(($id -split '/')[-1])" $id 'exists' $(if ($id -in $arcResources.id) { 'exists' } else { 'missing' }) $(if ($id -in $arcResources.id) { 'pass' } else { 'fail' })
     }
     $workbooks = @($arcResources | Where-Object { $_.type -eq 'Microsoft.Insights/workbooks' })
-    New-DemoCheck 'workbook' "$root/$($Inventory.ArcRg)/providers/Microsoft.Insights/workbooks" 'at least one workbook' $workbooks.Count $(if ($workbooks) { 'pass' } else { 'fail' })
+    # A lean base has no workload to present, so its workbooks are presentation content: soft there, required elsewhere.
+    $leanEstate = -not (@($Inventory.Machines).Count -or @($Inventory.ParkedMachines).Count -or @($Inventory.ContainerAppIds).Count -or @($Inventory.AksClusterIds).Count)
+    New-DemoCheck 'workbook' "$root/$($Inventory.ArcRg)/providers/Microsoft.Insights/workbooks" 'at least one workbook' $workbooks.Count $(if ($workbooks) { 'pass' } else { 'fail' }) -Required (-not $leanEstate) `
+        -Message $(if ($workbooks) { '' } elseif ($leanEstate) { 'Workbooks not published. Lean base: soft warning only. Rerun Deploy-ArcDemo.ps1 with the same arguments to publish them; see docs/lean-base.md.' } else { 'Workbooks not published. Rerun Deploy-ArcDemo.ps1 with the same arguments.' })
     $arcMachines = @(Invoke-DemoAz -Arguments @('connectedmachine', 'list', '-g', $Inventory.ArcRg, '-o', 'json') | ConvertFrom-Json)
     $heartbeats = @{}
     if (@($Inventory.Machines | Where-Object Monitor).Count -gt 0) {

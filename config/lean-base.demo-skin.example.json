@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "customer": {
+    "name": "Example Organization",
+    "shortName": "DEMO",
+    "scenarioLabel": "Lean Base for the SRE Agent Demo"
+  },
+  "azure": {
+    "namePrefix": "arc-demo",
+    "location": "australiaeast"
+  },
+  "notifications": {
+    "email": "operator@example.com"
+  },
+  "workloads": {
+    "deployArcOnPrem": false,
+    "deployAzureVMs": false,
+    "deployContainerApps": false,
+    "deployAks": false,
+    "onPremFleetPath": ""
+  },
+  "nestedSqlGuest": {
+    "enabled": false,
+    "parentVmName": "",
+    "guestVmName": "",
+    "arcMachineName": ""
+  },
+  "compute": {
+    "vmSize": "Standard_B2as_v2",
+    "osDiskStorageAccountType": "StandardSSD_LRS"
+  },
+  "operations": {
+    "autoShutdownTime": "1900",
+    "autoShutdownTimezone": "Cen. Australia Standard Time"
+  },
+  "cost": {
+    "monthlyBudgetAmount": 50
+  },
+  "labels": {
+    "demoTitle": "Arc Demo",
+    "workbookTitle": "Arc Demo - Estate Overview",
+    "openingHook": "A lean Azure Monitor base with no VMs: the estate the SRE Agent demo attaches to.",
+    "closeMessage": "Add workloads later by turning the toggles on and running Deploy again."
+  },
+  "tags": {
+    "owner": "demo",
+    "purpose": "arc-demo",
+    "costcenter": "demo",
+    "env": "demo"
+  }
+}

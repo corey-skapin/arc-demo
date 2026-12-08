@@ -25,7 +25,11 @@
          (see docs/nested-sql-demo.md and Prepare-NestedSqlParent.ps1)
      11. Workbooks (six published here; the two capacity/optimisation workbooks
          are published by Set-OperationalWorkbook.ps1, steps P6.2/P6.3 of the
-         ordered build wrapper, or by hand)
+         ordered build wrapper, or by hand). Each PUT has a 300 second timeout and
+         up to 3 tries, reading the workbook back before any replay. If they still
+         fail, a full estate fails the deploy; a lean base (every workload toggle
+         off, see docs/lean-base.md) warns, names the unpublished workbooks and
+         finishes, and Test-ArcDemoReadiness.ps1 reports them as a soft row.
      12. Post-deploy validation (heartbeat, alert rule, workbook URL)
 
 .PARAMETER SubscriptionId
@@ -1210,35 +1214,61 @@ function Publish-Workbook {
             sourceId       = $workspaceId.ToLower()
         }
     }
-    $r = Invoke-AzRest -Method Put `
+    # The id is fixed above, before the first attempt, so the PUT is idempotent: a retry after a timeout rewrites the
+    # same workbook and can never create a second one. The read-back lets a timed-out PUT that Azure did apply count as done.
+    $expectedSource = $workspaceId.ToLower()
+    $landed = { param($remote) ($remote.properties.serializedData -ceq $wbContent) -and ($remote.properties.sourceId -eq $expectedSource) }.GetNewClosure()
+    $r = Invoke-AzRestWithRetry -Method Put `
         -Url "https://management.azure.com${workbookId}?api-version=2023-06-01" `
-        -Body $wbBody
+        -Body $wbBody -TimeoutSeconds 300 `
+        -ReadbackUrl "https://management.azure.com${workbookId}?api-version=2023-06-01&canFetchContent=true" `
+        -Landed $landed
     $action = if ($existing) { 'updated' } else { 'created' }
     Write-Ok "Workbook ${action}: $($r.properties.displayName)"
     return $r.id
 }
 
-# Custom one-pager
-$customWb = Join-Path $repoRoot 'workbooks\arc-demo-overview.workbook.json'
-$wbId = Publish-Workbook -FilePath $customWb -DisplayName $workbookTitle
-
-# Asset inventory rebuilt for this lab (queries adapted from the vendored upstream workbook)
-Publish-Workbook -FilePath (Join-Path $repoRoot 'workbooks\arc-asset-inventory.workbook.json') -DisplayName 'Arc — Asset Inventory' | Out-Null
-
-# Compliance, security and governance rebuilt for this lab (queries adapted from the vendored upstream workbook)
-Publish-Workbook -FilePath (Join-Path $repoRoot 'workbooks\arc-compliance.workbook.json') -DisplayName 'Arc — Compliance, Security & Governance' | Out-Null
-
-# Governance and compliance (experimental) rebuilt for this lab (queries adapted from the vendored upstream workbook)
-Publish-Workbook -FilePath (Join-Path $repoRoot 'workbooks\arc-governance.workbook.json') -DisplayName 'Arc — Governance & Compliance (experimental)' | Out-Null
-
-# Nic Seilaz's workbook collection (vendored snapshot)
-$nseilazDir = Join-Path $repoRoot 'workbooks\nseilaz'
-$nseilazSet = @(
-    @{ file = 'ArcMachineIntelligenceCenter.json';               name = 'Arc — Machine Intelligence Center' }
-    @{ file = 'SQL_Estate_Dashboard.json';                       name = 'Arc — SQL Estate Dashboard' }
+# The six workbooks this phase publishes. They are presentation content: a lean base (no workload) stays usable without them.
+$workbookSet = @(
+    @{ Path = (Join-Path $repoRoot 'workbooks\arc-demo-overview.workbook.json'); Name = $workbookTitle; Overview = $true }
+    # Asset inventory rebuilt for this lab (queries adapted from the vendored upstream workbook)
+    @{ Path = (Join-Path $repoRoot 'workbooks\arc-asset-inventory.workbook.json'); Name = 'Arc — Asset Inventory' }
+    # Compliance, security and governance rebuilt for this lab (queries adapted from the vendored upstream workbook)
+    @{ Path = (Join-Path $repoRoot 'workbooks\arc-compliance.workbook.json'); Name = 'Arc — Compliance, Security & Governance' }
+    # Governance and compliance (experimental) rebuilt for this lab (queries adapted from the vendored upstream workbook)
+    @{ Path = (Join-Path $repoRoot 'workbooks\arc-governance.workbook.json'); Name = 'Arc — Governance & Compliance (experimental)' }
+    # Nic Seilaz's workbook collection (vendored snapshot)
+    @{ Path = (Join-Path $repoRoot 'workbooks\nseilaz\ArcMachineIntelligenceCenter.json'); Name = 'Arc — Machine Intelligence Center' }
+    @{ Path = (Join-Path $repoRoot 'workbooks\nseilaz\SQL_Estate_Dashboard.json'); Name = 'Arc — SQL Estate Dashboard' }
 )
-foreach ($wb in $nseilazSet) {
-    Publish-Workbook -FilePath (Join-Path $nseilazDir $wb.file) -DisplayName $wb.name | Out-Null
+$leanEstate = Test-DemoLeanEstate -DeployArcOnPrem $DeployArcOnPrem -DeployAzureVMs $DeployAzureVMs -DeployContainerApps $DeployContainerApps -DeployAks $DeployAks
+$unpublishedWorkbooks = [System.Collections.Generic.List[string]]::new()
+$workbookProblem = ''
+$workbookServiceDown = $false
+$wbId = $null
+foreach ($workbook in $workbookSet) {
+    if ($workbookServiceDown) { $unpublishedWorkbooks.Add($workbook.Name); continue }
+    try {
+        $publishedId = Publish-Workbook -FilePath $workbook.Path -DisplayName $workbook.Name
+        if ($workbook.Overview) { $wbId = $publishedId }
+    } catch {
+        # A full estate is presented with these workbooks, so it still fails loudly. A lean base needs none of them.
+        if (-not $leanEstate) { throw }
+        $unpublishedWorkbooks.Add($workbook.Name)
+        $workbookProblem = $_.Exception.Message
+        Write-Warn "Workbook '$($workbook.Name)' was not published: $workbookProblem"
+        # A timeout or throttling that survived the retries will repeat for the rest: stop spending minutes on each one.
+        if (Test-DemoTransientRestError $workbookProblem) { $workbookServiceDown = $true }
+    }
+}
+if ($unpublishedWorkbooks.Count) {
+    $rerun = ".\scripts\Deploy-ArcDemo.ps1 -SubscriptionId $SubscriptionId -TenantId $TenantId" +
+        $(if ($SkinPath) { " -SkinPath `"$SkinPath`"" } else { '' }) + $(if ($AdminEmail) { " -AdminEmail $AdminEmail" } else { '' }) +
+        $(if ($AdminPasswordPath) { " -AdminPasswordPath `"$AdminPasswordPath`"" } else { '' })
+    Write-Warn "LEAN BASE: $($unpublishedWorkbooks.Count) of $($workbookSet.Count) workbooks were NOT published: $($unpublishedWorkbooks -join '; ')."
+    Write-Warn "Last error: $workbookProblem"
+    Write-Warn "Nothing else is affected. To publish them later, rerun Deploy (it changes nothing that exists and publishes what is missing): $rerun"
+    Write-Warn 'Test-ArcDemoReadiness.ps1 reports the same as the soft row "workbook" (workbooks not published); it does not fail a lean base.'
 }
 
 # Phase 12: validation
@@ -1257,9 +1287,9 @@ if ($readinessExit -ne 0) {
 Write-Ok "Readiness passed: $(@($readiness.checks | Where-Object { $_.required }).Count) required rows, $(@($readiness.checks | Where-Object { -not $_.required -and $_.status -ne 'pass' }).Count) soft warning(s)"
 
 Write-Header '🎉 Deploy complete'
-$wbUrl = "https://portal.azure.com/#@$TenantId/resource$wbId"
+if ($unpublishedWorkbooks.Count) { Write-Warn "Deploy is complete, but $($unpublishedWorkbooks.Count) workbook(s) were not published (lean base). See the Phase 11 warnings for the rerun command." }
 Write-Host ''
-Write-Host "  Workbook:  $wbUrl"
+Write-Host "  Workbook:  $(if ($wbId) { "https://portal.azure.com/#@$TenantId/resource$wbId" } else { 'not published (see the warning above)' })"
 Write-Host "  Arc RG:    https://portal.azure.com/#@$TenantId/resource/subscriptions/$SubscriptionId/resourceGroups/$arcRg/overview"
 Write-Host "  Infra RG:  https://portal.azure.com/#@$TenantId/resource/subscriptions/$SubscriptionId/resourceGroups/$infraRg/overview"
 Write-Host ''

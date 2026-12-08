@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Objects a rebuild from main is expected to contain while the estate is Active. {prefix} is the skin name prefix. A rule applies when it has no feature or its feature is enabled (ContainerApps, NestedSql, RealSql, OperationalWorkbooks, Sre, SreAlertGrant).",
+  "description": "Objects a rebuild from main is expected to contain while the estate is Active. {prefix} is the skin name prefix. A rule applies when it has no feature or its feature is enabled (ContainerApps, NestedSql, RealSql, OperationalWorkbooks, Sre, SreAlertGrant). A rule with skipWhenLean is left out for a lean base (every workload toggle off, no VM).",
   "rules": [
     { "id": "arc/workspace", "group": "arc", "type": "Microsoft.OperationalInsights/workspaces", "name": "law-{prefix}" },
     { "id": "arc/dcr-core", "group": "arc", "type": "Microsoft.Insights/dataCollectionRules", "name": "dcr-arc-demo" },
@@ -20,7 +20,7 @@
     { "id": "infra/one-key-vault", "group": "infra", "type": "Microsoft.KeyVault/vaults", "count": 1 },
     { "id": "infra/no-private-endpoints", "group": "infra", "type": "Microsoft.Network/privateEndpoints", "count": 0 },
     { "id": "infra/no-private-dns-zones", "group": "infra", "type": "Microsoft.Network/privateDnsZones", "count": 0 },
-    { "id": "infra/shutdown-schedules", "group": "infra", "type": "Microsoft.DevTestLab/schedules", "min": 1 },
+    { "id": "infra/shutdown-schedules", "group": "infra", "type": "Microsoft.DevTestLab/schedules", "min": 1, "skipWhenLean": true },
     { "id": "infra/container-app", "feature": "ContainerApps", "group": "infra", "type": "Microsoft.App/containerApps", "name": "ca-{prefix}-fault" },
     { "id": "infra/container-app-alert", "feature": "ContainerApps", "group": "infra", "type": "Microsoft.Insights/metricAlerts", "name": "alert-{prefix}-containerapp-restarts" },
     { "id": "sre/agent", "feature": "Sre", "group": "sre", "type": "Microsoft.App/agents", "count": 1 },
@@ -31,7 +31,7 @@
     { "id": "subscription/budget", "kind": "budget", "name": "budget-{prefix}" },
     { "id": "subscription/defender-servers", "kind": "defender", "plan": "VirtualMachines", "tier": "Standard" },
     { "id": "subscription/alert-access-grant", "feature": "SreAlertGrant", "kind": "identityRole", "role": "Monitoring Contributor", "count": 1 },
-    { "id": "tenant/onboarding-app", "kind": "onboardingApp" },
+    { "id": "tenant/onboarding-app", "kind": "onboardingApp", "skipWhenLean": true },
     { "id": "tenant/no-residual-credentials", "kind": "noOneDayCredentials" },
     { "id": "tenant/no-long-lived-credentials", "kind": "noLongLivedCredentials" }
   ]
