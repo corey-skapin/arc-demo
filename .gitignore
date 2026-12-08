@@ -24,6 +24,7 @@ Thumbs.db
 !config/demo-media.json
 !config/build-plan.example.json
 !config/expected-inventory.json
+!config/lean-base.demo-skin.example.json
 
 # PowerShell test output
 TestResults.xml

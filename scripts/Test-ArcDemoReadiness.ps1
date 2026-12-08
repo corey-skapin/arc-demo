@@ -70,6 +70,10 @@ $softExtensions = @($checks | Where-Object { $_ -and $_.id -like 'extension/*' -
 if ($softExtensions.Count) {
     Write-Warning "$($softExtensions.Count) extension row(s) are not Succeeded. Soft warning only: the required heartbeat rows decide readiness; see docs/troubleshooting.md."
 }
+$softWorkbooks = @($checks | Where-Object { $_ -and $_.id -eq 'workbook' -and -not $_.required -and $_.status -ne 'pass' })
+if ($softWorkbooks.Count) {
+    Write-Warning 'Workbooks not published. Soft warning only on a lean base: the required rows decide readiness; see docs/lean-base.md.'
+}
 $result = [ordered]@{
     schemaVersion = 1; workload = 'arc-demo'; checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     subscriptionId = "$SubscriptionId"; tenantId = "$TenantId"

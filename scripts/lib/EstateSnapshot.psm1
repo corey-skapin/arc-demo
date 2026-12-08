@@ -241,7 +241,8 @@ function Test-DemoEstateParity {
         [string[]]$Feature = @(),
         [string]$NestedParentVmName = '',
         [string]$NestedArcMachineName = '',
-        [string[]]$KeepParkedVmNames = @()
+        [string[]]$KeepParkedVmNames = @(),
+        [switch]$Lean
     )
     $checks = [System.Collections.Generic.List[object]]::new()
     $subscriptionId = [string](Get-SnapshotValue $Snapshot 'subscriptionId')
@@ -255,6 +256,8 @@ function Test-DemoEstateParity {
     foreach ($rule in @($Expected.rules)) {
         $ruleFeature = [string](Get-SnapshotValue $rule 'feature')
         if ($ruleFeature -and $ruleFeature -notin $Feature) { continue }
+        # A lean base builds no VM, so the VM shutdown schedules and the Arc onboarding application never exist.
+        if ($Lean -and [bool](Get-SnapshotValue $rule 'skipWhenLean')) { continue }
         $id = [string]$rule.id
         switch ([string](Get-SnapshotValue $rule 'kind')) {
             'policy' {
@@ -339,7 +342,7 @@ function Test-DemoEstateParity {
     $arcState = Get-SnapshotSection $Snapshot 'arcMachines'
     if ($fleet.Ok -and $vmState.Ok -and $arcState.Ok) {
         $machines = @($fleet.Data.machines)
-        & $add 'fleet/manifest' 'a successful deployment manifest listing the fleet' $fleet.Data.deployment ($machines.Count -gt 0) 'No successful manifest with a deployed fleet was found.'
+        if (-not $Lean) { & $add 'fleet/manifest' 'a successful deployment manifest listing the fleet' $fleet.Data.deployment ($machines.Count -gt 0) 'No successful manifest with a deployed fleet was found.' }
         $vmNames = @($vmState.Data | ForEach-Object { $_.name })
         $arcNames = @($arcState.Data | ForEach-Object { $_.name })
         foreach ($machine in $machines) {

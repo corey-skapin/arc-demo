@@ -403,6 +403,16 @@ with `canFetchContent=true` before comparing it with the deployed JSON. It uses
 native REST so Windows CLI URL parsing does not split the query parameters.
 Do not redeploy the whole lab or change telemetry collection for this symptom.
 
+## Deploy stops or warns in Phase 11 with `HttpClient.Timeout of 60 seconds`
+
+**Symptom:** `Invoke-RestMethod: The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing.` in `Phase 11 - Workbooks`, or on a lean base the warning `LEAN BASE: n of 6 workbooks were NOT published`.
+
+**Cause:** Azure Resource Manager was slow to accept a workbook write. The workbooks are presentation content; everything before Phase 11 had already succeeded. Deploy now gives each workbook write 300 seconds and up to 3 tries. Before it writes again it reads the workbook back, because a timed-out write can still have been applied. The write is a PUT to a workbook id fixed before the first try, so a replay rewrites the same workbook and never adds a second one.
+
+**What happens next:** On a full estate (any workload toggle on) a persistent failure still stops Deploy, because that estate is presented with its workbooks. On a lean base (every toggle off, see [lean-base.md](lean-base.md)) Deploy warns, names the workbooks it did not publish, stops trying the rest after a timeout that survived the retries and finishes with exit code 0. `Test-ArcDemoReadiness.ps1` then shows the soft row `workbook` with `Workbooks not published` and still exits 0 for a lean base.
+
+**Fix:** Rerun the same Deploy command (the warning prints it with your skin and password path). It is idempotent: it changes nothing that exists and publishes the workbooks that are missing. Do not delete anything first.
+
 ## Capacity workbook has Linux CPU but blank or thin memory or disk
 
 Linux memory and disk come from four Linux AMA counters in the core DCR

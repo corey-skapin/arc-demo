@@ -6,7 +6,9 @@
     Compares config\expected-inventory.json (names, types, counts, tags; {prefix} expanded) and the
     retained deployment manifest's fleet with a snapshot. With -SnapshotPath it is fully offline;
     otherwise it takes a fresh read-only snapshot. Run it while the estate is Active: parked estates
-    have no NAT gateway. Exit 0 when every check passes, 1 otherwise. Nothing is repaired.
+    have no NAT gateway. A skin with every workload toggle off (the lean base, docs/lean-base.md)
+    is checked without the VM-only rows (shutdown schedules, onboarding application, fleet manifest).
+    Exit 0 when every check passes, 1 otherwise. Nothing is repaired.
 .PARAMETER Feature
     Optional parts that should exist: ContainerApps, NestedSql, RealSql, OperationalWorkbooks, Sre,
     SreAlertGrant. Omit it to derive ContainerApps and NestedSql from the skin.
@@ -33,6 +35,8 @@ $skin = Get-DemoSkin -Path $SkinPath -RepoRoot $repoRoot
 if (-not $PSBoundParameters.ContainsKey('NamePrefix')) { $NamePrefix = Get-DemoSkinValue $skin 'azure.namePrefix' $NamePrefix }
 Assert-DemoName $NamePrefix
 $nested = Get-DemoNestedSqlGuestConfig -Skin $skin
+$lean = Test-DemoLeanEstate -DeployArcOnPrem ([bool](Get-DemoSkinValue $skin 'workloads.deployArcOnPrem' $true)) -DeployAzureVMs ([bool](Get-DemoSkinValue $skin 'workloads.deployAzureVMs' $false)) `
+    -DeployContainerApps ([bool](Get-DemoSkinValue $skin 'workloads.deployContainerApps' $false)) -DeployAks ([bool](Get-DemoSkinValue $skin 'workloads.deployAks' $false))
 if (-not $PSBoundParameters.ContainsKey('Feature')) {
     $Feature = @(
         if ([bool](Get-DemoSkinValue $skin 'workloads.deployContainerApps' $false)) { 'ContainerApps' }
@@ -53,7 +57,8 @@ if ($SnapshotPath) {
 }
 $parity = Test-DemoEstateParity -Snapshot $snapshot -Expected $expected -NamePrefix $NamePrefix -Feature $Feature `
     -NestedParentVmName $(if ($nested) { $nested.ParentVmName } else { '' }) -NestedArcMachineName $(if ($nested) { $nested.ArcMachineName } else { '' }) `
-    -KeepParkedVmNames @(Get-DemoSkinValue $skin 'operations.keepParkedVmNames' @())
+    -KeepParkedVmNames @(Get-DemoSkinValue $skin 'operations.keepParkedVmNames' @()) `
+    -Lean:$lean
 $result = [ordered]@{
     schemaVersion = 1; workload = 'arc-demo-parity'; checkedAtUtc = [DateTime]::UtcNow.ToString('o')
     subscriptionId = "$SubscriptionId"; tenantId = "$TenantId"; namePrefix = $NamePrefix

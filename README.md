@@ -136,6 +136,17 @@ Linux dependency mapping is off.
 Monitor readiness does not establish active antivirus, full EDR, patch completion
 or application health. See [support boundaries](docs/lifecycle.md).
 
+## Lean base for the SRE demo only
+
+The [Azure SRE Agent demo](https://github.com/corey-skapin/sre-agent-demo) builds on an
+arc-demo deployment: it reads the estate's resource groups, workspace and action group by name
+prefix. If you only want that demo, deploy arc-demo with the [lean preset](docs/lean-base.md)
+(no VMs, about 7 minutes) instead of the full estate, under the default `arc-demo` prefix.
+It creates the two groups, the workspace, action group, heartbeat alert, three data collection
+rules, workbooks, a virtual network with NAT gateway, a Key Vault, two policy assignments and a
+budget. You deploy and remove it with this repo's own scripts, and
+[lean-base.md](docs/lean-base.md) covers the Key Vault that stays soft-deleted after Remove.
+
 ## Build, park, wake and remove
 
 | Need | Reference |

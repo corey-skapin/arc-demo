@@ -167,6 +167,22 @@ Describe 'Parity evaluation' {
         Get-Failed (Invoke-Parity $plain -Feature @('NestedSql')) | Should -Not -Contain 'sre/agent'
     }
 
+    It 'passes a lean base (no VM, no shutdown schedule, no onboarding application, no manifest fleet) only with -Lean' {
+        $lean = New-HealthySnapshot
+        $lean.sections.vms.data = @()
+        $lean.sections.arcMachines.data = @()
+        $lean.sections.fleet.data.machines = @()
+        $lean.sections.onboardingApp.data.found = $false
+        $lean.sections.groups.data.infra.resources = @($lean.sections.groups.data.infra.resources | Where-Object { $_.type -notin 'Microsoft.DevTestLab/schedules', 'Microsoft.App/containerApps', 'Microsoft.Insights/metricAlerts' })
+        $withLean = Test-DemoEstateParity -Snapshot $lean -Expected $script:Expected -NamePrefix 'par-test' -Feature @() -Lean
+        Get-Failed $withLean | Should -HaveCount 0
+        Get-Failed (Test-DemoEstateParity -Snapshot $lean -Expected $script:Expected -NamePrefix 'par-test' -Feature @()) |
+            Should -Contain 'infra/shutdown-schedules'
+        $noBooks = New-HealthySnapshot
+        $noBooks.sections.groups.data.arc.resources = @($noBooks.sections.groups.data.arc.resources | Where-Object type -ne 'Microsoft.Insights/workbooks')
+        Get-Failed (Test-DemoEstateParity -Snapshot $noBooks -Expected $script:Expected -NamePrefix 'par-test' -Feature @() -Lean) | Should -Contain 'arc/workbooks'
+    }
+
     It 'allows the Azure-native VMs the manifest names and fails when one is missing' {
         $snapshot = New-HealthySnapshot
         $snapshot.sections.vms.data += [pscustomobject]@{ name = 'az-par-01'; size = 'x' }

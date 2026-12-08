@@ -8,7 +8,7 @@ BeforeAll {
 
 Describe 'One skin-configured nested SQL lifecycle' {
     It 'leaves the optional guest disabled in both example skins' {
-        foreach ($name in 'demo-skin.json', 'dummy-customer.demo-skin.json') {
+        foreach ($name in 'demo-skin.json', 'dummy-customer.demo-skin.json', 'lean-base.demo-skin.example.json') {
             Get-DemoNestedSqlGuestConfig -Skin (Get-DemoSkin -Path (Join-Path $repo "config\$name")) |
                 Should -BeNullOrEmpty
         }
