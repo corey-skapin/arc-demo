@@ -116,7 +116,7 @@ Describe 'Deploy Phase 11 when workbooks cannot be published' {
             if ($global:PublishFail.ContainsKey($DisplayName)) { throw $global:PublishFail[$DisplayName] }
             "/subscriptions/x/workbooks/$($global:PublishLog.Count)"
         }
-        $repoRoot = 'C:\fixture'
+        $repoRoot = 'fixture'
         $workbookTitle = 'Estate Overview'
         $SubscriptionId = '11111111-1111-1111-1111-111111111111'
         $TenantId = '22222222-2222-2222-2222-222222222222'
