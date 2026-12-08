@@ -471,6 +471,7 @@ Describe 'WhatIf lifecycle safety' {
     It 'rejects the bundled <SkinFile> placeholder mailbox before any deployment work' -TestCases @(
         @{ SkinFile = 'demo-skin.json' }
         @{ SkinFile = 'dummy-customer.demo-skin.json' }
+        @{ SkinFile = 'lean-base.demo-skin.example.json' }
     ) {
         param($SkinFile)
         { & (Join-Path $repo 'scripts\Deploy-ArcDemo.ps1') -SubscriptionId '11111111-1111-1111-1111-111111111111' -TenantId '22222222-2222-2222-2222-222222222222' -SkinPath (Join-Path $repo "config\$SkinFile") -WhatIf } | Should -Throw '*placeholder*'

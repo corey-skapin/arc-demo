@@ -37,9 +37,10 @@ BeforeAll {
     function Merge-DemoHashtable { param($Defaults, $Overrides) $merged = @{} + $Defaults; foreach ($k in $Overrides.Keys) { $merged[$k] = $Overrides[$k] }; $merged }
     function Write-Ok { param($Message) }
     function Write-Warn { param($Message) }
-    function Invoke-AzRest {
-        param($Method, $Url, $Body)
+    function Invoke-AzRestWithRetry {
+        param($Method, $Url, $Body, $TimeoutSeconds, $ReadbackUrl, $Landed)
         $script:putBodies[$Body.properties.displayName] = $Body
+        $script:lastPut = @{ Url = $Url; TimeoutSeconds = $TimeoutSeconds; ReadbackUrl = $ReadbackUrl; Landed = $Landed }
         [pscustomobject]@{ id = ($Url -replace '\?.*$', ''); properties = [pscustomobject]@{ displayName = $Body.properties.displayName } }
     }
 
@@ -121,6 +122,18 @@ Describe 'Workbook workspace scope is stamped at publish, never stored in the re
             $storedBook = [string]$script:putBodies[$case.Name].properties.serializedData | ConvertFrom-Json -Depth 100
             @(Get-LogAnalyticsScope $storedBook.items).Count | Should -BeGreaterThan 0 -Because $case.Name
         }
+    }
+
+    It 'writes each workbook by its fixed id with a 300 second timeout and a read-back that recognises its own content' {
+        $null = Publish-Workbook -FilePath (Join-Path $repo 'workbooks\arc-asset-inventory.workbook.json') -DisplayName 'Arc - Asset Inventory'
+        $put = $script:lastPut
+        $put.TimeoutSeconds | Should -Be 300
+        $put.ReadbackUrl | Should -Be ($put.Url + '&canFetchContent=true')
+        $body = $script:putBodies['Arc - Asset Inventory']
+        $same = [pscustomobject]@{ properties = [pscustomobject]@{ serializedData = $body.properties.serializedData; sourceId = $body.properties.sourceId } }
+        $other = [pscustomobject]@{ properties = [pscustomobject]@{ serializedData = 'something else'; sourceId = $body.properties.sourceId } }
+        (& $put.Landed $same) | Should -BeTrue
+        (& $put.Landed $other) | Should -BeFalse
     }
 
     It 'publishes each of the five upstream-derived workbooks from Phase 11' {

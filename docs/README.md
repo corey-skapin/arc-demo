@@ -33,6 +33,7 @@ only runs the maintained scripts and plans only until you pass `-Execute`.
 | --- | --- |
 | [Arc runbook](runbook.md) | Base infrastructure, ordered build, optional workbooks and presenter context |
 | [Private build folder](private-config.md) | The one private folder, and the [setup block](private-config.md#set-up-the-whole-demo) that creates it with the skins and build config for the whole demo |
+| [Lean base](lean-base.md) | The no-VM estate the SRE Agent demo attaches to: what it creates, how long, workbook timeouts and removal |
 | [Nested SQL demo runbook](nested-sql-demo.md) | Parent preparation, guest ownership tags, proven scratch build, park, wake and remove; Jumpstart alternative |
 | [Lifecycle](lifecycle.md) | Explicit targets, retained data, config-driven nested guest, readiness and measured shared-wait park/wake limits |
 | [Troubleshooting](troubleshooting.md) | Practical build/wake failures and fixes |
