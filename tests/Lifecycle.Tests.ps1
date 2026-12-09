@@ -31,6 +31,8 @@ Describe 'Brief network loss' {
             Test-DemoNetworkUnreachable "ConnectTimeoutError(<HTTPSConnection(host='graph.microsoft.com'), 'Connection to graph.microsoft.com timed out.')" | Should -BeTrue
             Test-DemoNetworkUnreachable 'An error occurred while sending the request.' | Should -BeFalse
             Test-DemoNetworkUnreachable 'An error occurred while sending the request.' -IncludeSendFailure | Should -BeTrue
+            Test-DemoNetworkUnreachable 'The SSL connection could not be established. Unable to read data from the transport connection: An existing connection was forcibly closed by the remote host.' | Should -BeFalse
+            Test-DemoNetworkUnreachable 'The SSL connection could not be established. Unable to read data from the transport connection: An existing connection was forcibly closed by the remote host.' -IncludeSendFailure | Should -BeTrue
             Test-DemoNetworkUnreachable 'ERROR: (Forbidden) Caller is not authorized' | Should -BeFalse
         }
         It 'keeps polling through a few dropped connections, then stops after five' {
