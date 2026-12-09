@@ -182,6 +182,16 @@ Describe 'Parent host: data volume' {
     }
 }
 
+Describe 'Parent host: media state before the data disk exists' {
+    It 'reports missing media instead of throwing when the drive letter does not exist' {
+        $missing = if ($IsWindows) { 'Q:\NestedSQL' } else { '/nonexistent-drive/NestedSQL' }
+        $settings = @{ root = $missing; hashMedia = $false; media = @(@{ id = 'win'; fileName = 'a.iso'; bytes = 1; sha256 = 'x' }) }
+        $state = @(Get-MediaState $settings)
+        $state.Count | Should -Be 1
+        $state[0].present | Should -BeFalse
+    }
+}
+
 Describe 'Parent host: Hyper-V role' {
     It 'does not reinstall an installed role and reports no restart' {
         Mock Get-WindowsFeature { [pscustomobject]@{ Installed = $true } }

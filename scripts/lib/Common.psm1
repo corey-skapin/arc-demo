@@ -641,7 +641,7 @@ function Test-DemoNetworkUnreachable {
     [CmdletBinding()]
     param([AllowNull()][AllowEmptyString()][string]$Text, [switch]$IncludeSendFailure)
     $pattern = 'Status_NoNetwork|server or proxy was not found|ConnectTimeoutError|NewConnectionError|NameResolutionError|getaddrinfo failed|Name or service not known|No such host is known|WinError 10060|WinError 10051|WinError 10065'
-    if ($IncludeSendFailure) { $pattern += '|error occurred while sending the request' }
+    if ($IncludeSendFailure) { $pattern += '|error occurred while sending the request|SSL connection could not be established|forcibly closed by the remote host|Unable to read data from the transport connection' }
     [bool]($Text -match $pattern)
 }
 

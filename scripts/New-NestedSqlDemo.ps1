@@ -27,7 +27,8 @@ param(
     [Parameter(Mandatory)][string]$Gateway,
     [Parameter(Mandatory)][string]$DnsServer,
     [Parameter(Mandatory)][guid]$OnboardingApplicationId,
-    [string]$SkinPath = ''
+    [string]$SkinPath = '',
+    [guid]$ExistingGuestVmId = [guid]::Empty
 )
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib\Common.psm1') -Force
@@ -51,6 +52,7 @@ $buildInputs=[pscustomobject]@{
     ParentVmName=$ParentVmName;ParentVmId=$ParentVmId;ResourceGroup=$ResourceGroup;Location=$Location
     VmName=$VmName;VmRoot=$VmRoot;SwitchName=$SwitchName;WindowsIsoPath=$WindowsIsoPath;SqlIsoPath=$SqlIsoPath
     GuestAddress=$GuestAddress;Gateway=$Gateway;DnsServer=$DnsServer;OnboardingApplicationId=$OnboardingApplicationId
+    ExistingGuestVmId=$ExistingGuestVmId
 }
 function Invoke-ParentStep {
     param([string]$Name,[hashtable]$Values,[int]$Seconds=1800,[securestring]$OnboardingSecret)
@@ -69,10 +71,14 @@ function Invoke-ParentStep {
 }
 $action = {
     param([string]$OnboardingApplicationIdValue,[securestring]$OnboardingSecret)
-    $created=Invoke-ParentStep New @{
+    $newValues = @{
         VmName=$buildInputs.VmName;VmRoot=$buildInputs.VmRoot;WindowsIsoPath=$buildInputs.WindowsIsoPath
         SwitchName=$buildInputs.SwitchName;Start=$true;Confirm=$false
     }
+    # Resume after a failed run whose guest was created: New verifies the retained guest's identity, root and disks and
+    # never rebuilds it.
+    if ($buildInputs.ExistingGuestVmId -ne [guid]::Empty) { $newValues.ExistingVmId = "$($buildInputs.ExistingGuestVmId)" }
+    $created=Invoke-ParentStep New $newValues
     if ($created.Output -notmatch 'NESTED_DEMO_VM_ID=([0-9a-fA-F-]{36})') { throw 'New guest GUID missing from create result.' }
     $guestId=[guid]$Matches[1]
     $null=Invoke-ParentStep WaitSetup @{VmName=$buildInputs.VmName;TimeoutSeconds=1200;Confirm=$false} 1500

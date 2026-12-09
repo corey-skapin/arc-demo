@@ -53,8 +53,8 @@ function Get-DataVolumeState {
     [pscustomobject]@{
         present = $true; fileSystem = [string]$volume.FileSystem; label = [string]$volume.FileSystemLabel
         sizeBytes = [int64]$volume.Size; freeBytes = [int64]$volume.SizeRemaining; lun = $lun
-        vmsFolder = [bool](Test-Path -LiteralPath (Join-Path $Settings.root 'VMs'))
-        mediaFolder = [bool](Test-Path -LiteralPath (Join-Path $Settings.root 'Media'))
+        vmsFolder = [bool](Test-Path -LiteralPath ([System.IO.Path]::Combine([string]$Settings.root, 'VMs')))
+        mediaFolder = [bool](Test-Path -LiteralPath ([System.IO.Path]::Combine([string]$Settings.root, 'Media')))
     }
 }
 
@@ -96,7 +96,8 @@ function Get-NetworkState {
 function Get-MediaState {
     param($Settings)
     foreach ($item in @($Settings.media)) {
-        $path = Join-Path (Join-Path $Settings.root 'Media') $item.fileName
+        # Join-Path throws when the drive does not exist yet (a first run, before the data disk is attached); Combine does not.
+        $path = [System.IO.Path]::Combine([System.IO.Path]::Combine([string]$Settings.root, 'Media'), [string]$item.fileName)
         $present = Test-Path -LiteralPath $path
         $bytes = 0
         $hashMatches = $null
