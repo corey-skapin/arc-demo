@@ -46,6 +46,10 @@ shutdown, 19:00 Cen. Australia Standard Time, are the author's). The
 build (your signed-in address as the e-mail, this PC's time zone for the 19:00 shutdown) and
 sets up the SRE half too. Preserve an existing
 lab's retained inputs instead.
+
+The private skin is `arc-skin.json` in the private build folder, by default
+`$HOME\arc-demo-private` ([private-config.md](private-config.md)); `<PRIVATE_SKIN_PATH>`
+above means that file. Pass it as `-SkinPath` to every lifecycle script, not only Deploy.
 IDs and secrets stay out of source.
 `config\dummy-customer.demo-skin.json` illustrates portability. An explicit missing
 skin, malformed boolean, invalid prefix or fleet is an error, never a fallback.
@@ -629,6 +633,17 @@ pass does not imply KQL execution or a published workbook.
 .\scripts\Activate-ArcDemo.ps1 @target
 ```
 
+Wake with the skin that matches what is built. Activate, Hibernate and readiness read the
+skin's toggles: `nestedSqlGuest.enabled` decides whether the nested guest is started, and
+`workloads.deployContainerApps` is compared with the retained workload manifest. Waking
+with a trimmed skin (nested guest or Container Apps switched off) leaves those pieces
+stopped without an error, so the estate looks healthy while the nested SQL guest stays
+`Disconnected`; waking with a skin that asks for something never built exits 1. Build what
+the skin lists, or edit the skin to match what exists, and use one skin throughout.
+After a wake, a Windows Update restart of the nested parent stops the guest (it does not
+auto-start): start it again with `Set-NestedSqlDemoState.ps1 -State Running` and check
+[SQL readiness](nested-sql-demo.md) separately.
+
 Hibernation parks all VM/AKS/Container App compute in the explicitly targeted demo
 infra group, even if deployment manifests, OS metadata or skin drift; drift warns.
 It verifies deallocation/AKS stop/inactive revisions before safe NAT/PIP removal.
@@ -636,7 +651,7 @@ Foreign/shared bindings skip only networking with a loud residual-cost warning.
 Data, identities and fault flags remain. Failed compute attempts do not block
 attempts on other hosts/workloads; unknown/denied final power is not success.
 Hibernate prints a time-stamped line for each phase and takes the same optional
-`-ResultPath` as Activate (an existing private directory); allow about 7 minutes
+`-ResultPath` as Activate (a file path inside an existing private directory, not a directory); allow about 7 minutes
 (observed 6 min 56 s and 7 min 16 s on eight VMs). The `-WhatIf` of Hibernate and of
 Activate lists what each workload would do instead of one generic line; Hibernate's
 takes about 80 seconds because it reads the full inventory first.
